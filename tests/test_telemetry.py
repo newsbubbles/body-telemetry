@@ -139,6 +139,13 @@ class StoreTest(unittest.TestCase):
         got = importer.import_path(self.store, Path(self.dir.name) / "home", say=lambda s: None)
         self.assertEqual(got.get("turn"), 2)
 
+    def test_a_rescored_eval_sample_replaces_the_old_one(self):
+        row = {"kind": "eval_sample", "ts": 1, "machine": "m", "run": "r1", "case": "c", "sample": 1, "seat": "a"}
+        self.store.insert([dict(row, uid="first", passed=0), dict(row, uid="other", sample=2, passed=0)], "import")
+        self.store.insert([dict(row, uid="second", passed=1)], "import")
+        got = self.store.execute("SELECT sample, passed FROM events WHERE kind = 'eval_sample' ORDER BY sample")
+        self.assertEqual([tuple(r) for r in got], [(1, 1), (2, 0)])
+
     def test_import_reads_a_seat_and_an_eval_run_without_speech(self):
         root = Path(self.dir.name) / "evals" / "grid" / "20261126-120000"
         seat = root / "case-a" / "busy" / "V1" / "00" / "seats" / "fen"

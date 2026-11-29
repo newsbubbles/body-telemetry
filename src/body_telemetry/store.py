@@ -28,6 +28,8 @@ NUMBERS = ("turn", "step", "rung", "sample", "level", "ok", "calls", "input_toke
            "deeds", "says", "reads", "opens", "nudges", "escalations", "wall", "secs", "out_chars", "rules", "passed",
            "trials", "input_max", "input_sum", "model_calls", "ctx_limit", "ctx_system", "ctx_tools", "ctx_wake",
            "ctx_history", "ctx_tool_results", "woke_seat")
+# What names one eval sample: a newer row for the same sample replaces the older.
+SAMPLE_KEY = ("machine", "run", "case", "scene", "variant", "sample", "seat", "model")
 # The parts of a model call's context the sender measures (characters): each its own column, ctx_<part>.
 CTX_PARTS = ("system", "tools", "wake", "history", "tool_results")
 TEXT = LABELS + FIELDS
@@ -327,6 +329,12 @@ class Store:
             sql = (f"INSERT OR IGNORE INTO events ({', '.join(q(c) for c in cols)}) "
                    f"VALUES ({', '.join('?' for _ in cols)})")
             with self.db:
+                # an eval sample sent again (a run rescored and imported again) replaces the one held for that sample
+                for r in rows:
+                    if r.get("kind") == "eval_sample" and r.get("case") is not None:
+                        self.db.execute("DELETE FROM events WHERE kind = 'eval_sample' AND uid != ? AND "
+                                        + " AND ".join(f"{q(c)} IS ?" for c in SAMPLE_KEY),
+                                        (r.get("uid"),) + tuple(r.get(c) for c in SAMPLE_KEY))
                 before = self.db.total_changes
                 self.db.executemany(sql, [tuple(r.get(c) for c in cols) for r in rows])
                 new = self.db.total_changes - before

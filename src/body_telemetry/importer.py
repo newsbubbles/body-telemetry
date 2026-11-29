@@ -238,6 +238,8 @@ def eval_events(results: Path, base: dict[str, Any], first_ts: dict[str, float])
     t0 = run_time(run_dir)
     graphs = transcripts(run_dir)
     for i, (raw, r) in enumerate(lines(results)):
+        if "scenario" not in r and "case" not in r:
+            continue  # not one sample of a case (a summary of runs kept beside them, say)
         ev = {**base, "uid": uid("results", run, raw), "kind": "eval_sample", "run": run}
         if "scenario" in r:  # the behavior eval: one row per scenario, model, variant and rep; score of `of` wakes
             author = r.get("author") if isinstance(r.get("author"), dict) else {}

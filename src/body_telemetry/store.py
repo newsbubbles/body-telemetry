@@ -21,7 +21,8 @@ LABELS = ("kind", "source", "harness", "version", "world", "seat", "character", 
           "settings", "switches", "machine", "run")
 # Text fields of one kind or another: what a tool was, how a turn ended, which eval case.
 FIELDS = ("use", "tool", "layer", "verb", "code", "event", "ended", "case", "variant", "scene", "trigger", "outcome",
-          "read_as", "day", "woke", "woke_by", "woke_actor")
+          "read_as", "day", "woke", "woke_by", "woke_actor",
+          "host")
 # Numbers.
 NUMBERS = ("turn", "step", "rung", "sample", "level", "ok", "calls", "input_tokens", "cached_tokens",
            "cache_write_tokens", "output_tokens", "reasoning_tokens", "cost", "seconds", "steps", "tool_calls",
@@ -286,6 +287,14 @@ class Store:
         for c in TEXT + NUMBERS:
             if c not in have:
                 self.db.execute(f"ALTER TABLE events ADD COLUMN {q(c)} {'TEXT' if c in TEXT else 'REAL'}")
+        # a model call's host (the upstream that served it) came before it had a column
+        for rid, extra in self.db.execute("SELECT id, extra FROM events WHERE host IS NULL AND kind = 'model_call' "
+                                          "AND extra LIKE '%\"host\"%'").fetchall():
+            e = json.loads(extra)
+            host = e.pop("host", None)
+            if isinstance(host, str):
+                self.db.execute("UPDATE events SET host = ?, extra = ? WHERE id = ?",
+                                (host, json.dumps(e, separators=(",", ":")) if e else None, rid))
         # an early build kept nudge words at counts: those rows keep only the kinds (newer rows carry
         # nudge_kinds already, and their words only at lines or full)
         for rid, extra in self.db.execute("SELECT id, extra FROM events WHERE extra LIKE "

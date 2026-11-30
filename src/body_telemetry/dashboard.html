@@ -65,6 +65,8 @@ main.loading { opacity: .55; transition: opacity .2s; }
 .card.w12 { grid-column: span 12; } .card.w4 { grid-column: span 4; } .card.w8 { grid-column: span 8; } .card.w3 { grid-column: span 3; }
 @media (max-width: 900px) { .card, .card.w4, .card.w8, .card.w3 { grid-column: span 12; } }
 .card h2 { font-size: 14px; font-weight: 600; margin: 0; }
+.jump { border: 1px solid var(--serious); border-left-width: 4px; border-radius: 8px; padding: 10px 12px; margin: 0 0 12px; display: grid; gap: 4px; font-size: 13px; }
+.jump strong { color: var(--ink); }
 .card .note { color: var(--ink-2); font-size: 12px; margin: 2px 0 8px; }
 .card .head { display: flex; gap: 8px; align-items: start; }
 .card .head .tools { margin-left: auto; display: flex; gap: 6px; }
@@ -898,9 +900,21 @@ V.spend = async (m) => {
   const [spend, calls, perTurn, hit] = await Promise.all([one("spend"), one("model_calls"), one("cost_per_turn"), one("cache_hit")]);
   tiles(m, [{ label: "Spend", value: fmt(spend || 0, "usd"), hero: true }, { label: "Model calls", value: compact(calls || 0) },
     { label: "Cost per turn", value: fmt(perTurn, "usd") }, { label: "Cache hit rate", value: fmt(hit, "share"), d: "cached input over all input" }]);
+  const jumps = await api("/v1/price_jumps", filt()).catch(() => null);
+  if (jumps && jumps.rows.length) {
+    const a = el("div", { class: "jump", role: "status" }, m);
+    el("strong", {}, a, "⚠ Price jump");
+    for (const r of jumps.rows) {
+      const hosts = h => Object.entries(h).map(([k, n]) => `${k} ${compact(n)}`).join(", ");
+      el("div", {}, a, `${short(r.model)}: ${fmt(r.cost_per_call, "usd")} a call in the last hour, ${r.ratio.toFixed(1)}× its median of ` +
+        `${fmt(r.median_before, "usd")} over the day before. Hosts now: ${hosts(r.hosts_now)}. Before: ${hosts(r.hosts_before)}.`);
+    }
+  }
   const g = el("div", { class: "grid" }, m);
   await Promise.all([
     chartCard(g, "Spend over time, by model", "Model calls, turns and judge alike.", "w12", "spend", "line", "model", { area: true }),
+    chartCard(g, "Cost per call over time, by host", "The upstream that served each call. Same tokens can cost more on another host.", "w12", "cost_per_call", "line", "host", { several: true, params: { "not.host": "(none)" } }),
+    chartCard(g, "Spend by host", "Calls that sent no host are left out.", "", "spend", "bar", "host", { several: true, params: { "not.host": "(none)" } }),
     chartCard(g, "Spend by seat", "Top seats in this slice.", "", "spend", "bar", "seat", { max: 8 }),
     chartCard(g, "Spend by world", null, "", "spend", "bar", "world"),
     chartCard(g, "Cost per turn, by model", "Mean over turns.", "", "cost_per_turn", "bar", "model", { byColor: true }),

@@ -139,6 +139,19 @@ class StoreTest(unittest.TestCase):
         got = importer.import_path(self.store, Path(self.dir.name) / "home", say=lambda s: None)
         self.assertEqual(got.get("turn"), 2)
 
+    def test_a_price_jump_names_the_hosts(self):
+        rows = [{"kind": "model_call", "ts": 3600 * h + 60 * i, "model": "m", "host": "Cheap", "cost": 0.0001}
+                for h in range(24) for i in range(3)]
+        rows += [{"kind": "model_call", "ts": 3600 * 24 + 60 * i, "model": "m", "host": "Dear",
+                  "cost": 0.0004} for i in range(3)]
+        self.store.insert(rows, "live")
+        got = query.price_jumps(self.store, {"at": 3600 * 25})
+        self.assertEqual(got["total"], 1)
+        r = got["rows"][0]
+        self.assertAlmostEqual(r["ratio"], 4)
+        self.assertEqual((r["hosts_now"], r["hosts_before"]), ({"Dear": 3}, {"Cheap": 72}))
+        self.assertEqual(query.price_jumps(self.store, {"at": 3600 * 24})["total"], 0)
+
     def test_a_rescored_eval_sample_replaces_the_old_one(self):
         row = {"kind": "eval_sample", "ts": 1, "machine": "m", "run": "r1", "case": "c", "sample": 1, "seat": "a"}
         self.store.insert([dict(row, uid="first", passed=0), dict(row, uid="other", sample=2, passed=0)], "import")

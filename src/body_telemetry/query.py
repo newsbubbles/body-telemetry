@@ -276,6 +276,48 @@ def events(store: Store, params: dict[str, Any]) -> dict[str, Any]:
     return {"total": total, "rows": out}
 
 
+def price_jumps(store: Store, params: dict[str, Any]) -> dict[str, Any]:
+    """Models whose cost per call in the last hour is over `ratio` (2) times the median of their hourly cost per call
+    over the `days` (1) before, with the hosts that served each window. `at` (a time) moves the hour; `all=1` lists
+    every model checked, not only the jumps. Live play only unless run= is given. A day is the default baseline: over a
+    week a price that was high days ago and fell hides a jump back up."""
+    end = float(params.get("at") or time.time())
+    ratio = float(params.get("ratio") or 2)
+    span = max(1, min(int(float(params.get("days") or 1) * 24), 24 * 30))
+    lo = end - 3600 - span * 3600
+    clauses, args = where_sql({k: v for k, v in params.items() if k not in ("at", "ratio", "all", "days", "since", "until")},
+                              "model_call")
+    if not params.get("run"):
+        clauses.append("run IS NULL")
+    clauses += ["cost IS NOT NULL", "ts >= ?", "ts < ?"]
+    args += [lo, end]
+    hours: dict[str, dict[int, list[float]]] = {}
+    hosts: dict[str, list[Counter]] = {}
+    for model, host, h, n, cost in store.execute(
+            f"SELECT model, host, CAST((ts - ?) / 3600 AS INT) h, COUNT(*), SUM(cost) FROM events "
+            f"WHERE {' AND '.join(clauses)} GROUP BY 1, 2, 3", [lo] + args):
+        model = model or "(none)"
+        b = hours.setdefault(model, {}).setdefault(h, [0, 0.0])
+        b[0] += n
+        b[1] += cost
+        hosts.setdefault(model, [Counter(), Counter()])[h == span][host or "(not sent)"] += n
+    rows = []
+    for model, by_hour in hours.items():
+        now = by_hour.get(span)
+        before = sorted(c / n for h, (n, c) in by_hour.items() if h < span and n)
+        if not now or not before:
+            continue
+        last, med = now[1] / now[0], before[len(before) // 2] if len(before) % 2 else             (before[len(before) // 2 - 1] + before[len(before) // 2]) / 2
+        r = last / med if med else None
+        if params.get("all") or (r is not None and r > ratio):
+            rows.append({"model": model, "cost_per_call": last, "median_before": med, "ratio": r, "calls": now[0],
+                         "hours_before": len(before), "hosts_now": dict(hosts[model][1].most_common(5)),
+                         "hosts_before": dict(hosts[model][0].most_common(5))})
+    rows.sort(key=lambda x: -(x["ratio"] or 0))
+    limit = max(1, min(int(params.get("limit") or 20), 200))
+    return {"at": end, "ratio": ratio, "checked": len(hours), "total": len(rows), "rows": rows[:limit]}
+
+
 def seats(store: Store, params: dict[str, Any]) -> list[dict[str, Any]]:
     """One row per seat: who, on what model, turns, spend (all and the last 24 hours), last wake, trouble.
     Eval samples are left out unless run= names a run."""

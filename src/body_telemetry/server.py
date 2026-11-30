@@ -35,7 +35,7 @@ from . import __version__
 from .detail import graphs, seat_detail
 from .flow import flow
 from .helpers import helpers
-from .query import QueryError, events, meta, run_query, seats
+from .query import QueryError, events, meta, price_jumps, run_query, seats
 from .store import Store
 
 MAX_BODY = 16 * 1024 * 1024
@@ -131,6 +131,8 @@ def handler(app: App) -> type[BaseHTTPRequestHandler]:
                     self.send(200, flow(app.store, params))
                 elif u.path == "/v1/events":
                     self.send(200, events(app.store, params))
+                elif u.path == "/v1/price_jumps":
+                    self.send(200, price_jumps(app.store, params))
                 elif u.path == "/v1/seats":
                     self.send(200, {"rows": seats(app.store, params)})
                 else:
